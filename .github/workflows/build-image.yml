@@ -1,0 +1,93 @@
+name: Build Seshat image
+
+# Builds the upstream Seshat source at a pinned commit and publishes it to
+# GHCR, because upstream has no release images yet.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-image.yml"
+      - "README.md"
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # Pinned upstream commit (main, 2026-11-29).
+  SESHAT_COMMIT: 3d0afa7816844a2d83c0287b2bf4f04cd21820b1
+  IMAGE: ghcr.io/amro-agent-sandbox/sandbox-seshat
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pinned Seshat source
+        uses: actions/checkout@v6
+        with:
+          repository: amrelhusseiny/seshat
+          ref: ${{ env.SESHAT_COMMIT }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.0.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Build frontend (embedded by go:embed)
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm release
+
+      - name: Resolve version
+        id: version
+        run: echo "value=$(bash scripts/release_version.sh development-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./scripts/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.value }}
+            ${{ env.IMAGE }}:latest
+          build-args: |
+            VERSION=${{ steps.version.outputs.value }}
+            COMMIT=${{ env.SESHAT_COMMIT }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Packages created by a workflow are private by default. Best effort:
+      # make the package public so the cluster can pull it without a secret.
+      - name: Make package public (best effort)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method PATCH \
+            "/orgs/${{ github.repository_owner }}/packages/container/sandbox-seshat/visibility" \
+            -f visibility=public
