@@ -19,8 +19,8 @@ permissions:
   packages: write
 
 env:
-  # Pinned upstream commit (main, 2026-12-06, "single-user notebook").
-  SESHAT_COMMIT: 2f4a08e82653255911c064520878f4446ba779a1
+  # Pinned upstream commit (main, 2026-12-07, pre-migration snapshots + data lock).
+  SESHAT_COMMIT: b45208bc797fc4d779d1bf4bfe2fd30ac9d10dd7
   IMAGE: ghcr.io/amro-agent-sandbox/sandbox-seshat
 
 jobs:
